@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "scripts": { "dev": "vite", "build": "tsc -b && vite build", "preview": "vite preview" },
+  "scripts": { "dev": "vite", "dev:backend": "python3 server/app.py", "build": "tsc -b && vite build", "preview": "vite preview" },
   "dependencies": {
     "@medusajs/icons": "^2.22.4",
     "@medusajs/ui": "^4.0.0",
