@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { Button, Input } from "@medusajs/ui"
+import { Badge, Button, Input } from "@medusajs/ui"
 import {
   ArrowDown, ArrowDownRight, ArrowUpRight, Bell, CalendarDays, Check, ChevronDown,
   ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Clock3, Flower2, LayoutDashboard,
@@ -12,6 +12,12 @@ import "./styles.css"
 type Section = "Overview" | "Requests" | "Products" | "Categories" | "Quotations"
 type Request = { id: string; name: string; event: string; date: string; items: number; received: string; status: string; initials: string; color: string }
 type CustomerSubmission = Request & { phone: string; email: string; venue: string; notes: string; eventType: string; submittedAt: string; selectedProducts: { sku: string; name: string; quantity: number; category: string }[] }
+
+const persistedKeys = ["everly-products", "everly-categories", "everly-customer-requests", "everly-quotations"]
+function saveState(key: string, value: string) {
+  localStorage.setItem(key, value)
+  void fetch(`/api/state/${encodeURIComponent(key)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }) }).catch(() => {})
+}
 
 function loadCustomerRequests(): CustomerSubmission[] {
   try { return JSON.parse(localStorage.getItem("everly-customer-requests") || "[]") as CustomerSubmission[] } catch { return [] }
@@ -83,6 +89,27 @@ function App() {
     window.addEventListener("storage", refreshRequests)
     return () => window.removeEventListener("storage", refreshRequests)
   }, [])
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        for (const key of persistedKeys) {
+          const response = await fetch(`/api/state/${encodeURIComponent(key)}`)
+          if (!response.ok) continue
+          const { value } = await response.json() as { value: string | null }
+          if (cancelled) return
+          const localValue = localStorage.getItem(key)
+          if (value !== null) localStorage.setItem(key, value)
+          else if (localValue !== null) saveState(key, localValue)
+        }
+        if (!cancelled) {
+          setRequests([...loadCustomerRequests(), ...initialRequests])
+          refreshCatalog(v => v + 1)
+        }
+      } catch { /* Keep the local browser cache available if the API is offline. */ }
+    })()
+    return () => { cancelled = true }
+  }, [])
 
   const sidebar = <>
     <div className="brand"><div className="brand-mark"><Flower2 size={19} strokeWidth={1.6} /></div><div><div className="brand-name">everly<span>.</span></div><div className="brand-sub">EVENT STUDIO</div></div></div>
@@ -103,14 +130,14 @@ function App() {
       <div className="page-content">
         {section === "Overview" && <Overview requests={visibleRequests} allRequests={requests} onNavigate={setSection} onReview={changeStatus} onOpenRequest={setActiveRequest} />}
         {section === "Requests" && <RequestsPage requests={visibleRequests} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} onReview={changeStatus} onOpenRequest={setActiveRequest} />}
-        {section === "Products" && <ProductsPage filter={productFilter} setFilter={setProductFilter} search={search} setSearch={setSearch} onAdd={() => setModal(true)} onToggle={(sku) => { const next=loadProducts().map(p=>p.sku===sku?{...p,state:p.state==="Active"?"Inactive":"Active"}:p); localStorage.setItem("everly-products",JSON.stringify(next)); refreshCatalog(v=>v+1); notify("Product status updated") }} />}
-        {section === "Categories" && <CategoriesPage onAdd={() => setModal(true)} onDelete={(name)=>{ const productsInCategory=loadProducts().some(p=>p.category===name); if(productsInCategory){notify("Remove or reassign products before deleting this category");return} localStorage.setItem("everly-categories",JSON.stringify(loadCategories().filter(c=>c.name!==name))); refreshCatalog(v=>v+1); notify("Category deleted") }} />}
+        {section === "Products" && <ProductsPage filter={productFilter} setFilter={setProductFilter} search={search} setSearch={setSearch} onAdd={() => setModal(true)} onToggle={(sku) => { const next=loadProducts().map(p=>p.sku===sku?{...p,state:p.state==="Active"?"Inactive":"Active"}:p); saveState("everly-products",JSON.stringify(next)); refreshCatalog(v=>v+1); notify("Product status updated") }} />}
+        {section === "Categories" && <CategoriesPage onAdd={() => setModal(true)} onDelete={(name)=>{ const productsInCategory=loadProducts().some(p=>p.category===name); if(productsInCategory){notify("Remove or reassign products before deleting this category");return} saveState("everly-categories",JSON.stringify(loadCategories().filter(c=>c.name!==name))); refreshCatalog(v=>v+1); notify("Category deleted") }} />}
         {section === "Quotations" && <QuotationsPage onNavigate={setSection} />}
       </div>
     </main>
     {toast && <div className="toast"><Check size={16} />{toast}</div>}
-    {modal && <CreateModal section={section} onClose={() => setModal(false)} onSave={(data) => { if(section === "Products"){ const current = loadProducts(); if(current.some(p=>p.sku.toLowerCase()===data.sku?.toLowerCase())){notify("That SKU is already in use");return} const product = { name:data.name, description:data.description, category:data.category, sku:data.sku, price:data.priceDisplay === "Request a quote" ? "Request a quote" : `₹${Number(data.price||0).toLocaleString("en-IN")}`, image:"photo-1519741497674-611481863552", state:"Active", createdAt:new Date().toISOString() } as CatalogProduct; localStorage.setItem("everly-products",JSON.stringify([product,...current])); } else { const current=loadCategories(); if(current.some(c=>c.name.toLowerCase()===data.name.toLowerCase())){notify("That category already exists");return} const next={name:data.name,count:0,color:"#f1ebe4",icon:"✿"};localStorage.setItem("everly-categories",JSON.stringify([next,...current])); } setModal(false); refreshCatalog(v=>v+1); notify(`${section === "Products" ? "Product" : "Category"} saved successfully`) }} />}
-    {activeRequest && <RequestDetailsModal request={activeRequest} onClose={() => setActiveRequest(null)} onUpdateStatus={(status) => { const saved = loadCustomerRequests().map(r => r.id === activeRequest.id ? {...r, status} : r); localStorage.setItem("everly-customer-requests", JSON.stringify(saved)); setRequests(current => current.map(r => r.id === activeRequest.id ? {...r, status} : r)); setActiveRequest(current => current ? {...current, status} : current); notify(`Request marked ${status.toLowerCase()}`) }} />}
+    {modal && <CreateModal section={section} onClose={() => setModal(false)} onSave={(data) => { if(section === "Products"){ const current = loadProducts(); if(current.some(p=>p.sku.toLowerCase()===data.sku?.toLowerCase())){notify("That SKU is already in use");return} const product = { name:data.name, description:data.description, category:data.category, sku:data.sku, price:data.priceDisplay === "Request a quote" ? "Request a quote" : `₹${Number(data.price||0).toLocaleString("en-IN")}`, image:"photo-1519741497674-611481863552", state:"Active", createdAt:new Date().toISOString() } as CatalogProduct; saveState("everly-products",JSON.stringify([product,...current])); } else { const current=loadCategories(); if(current.some(c=>c.name.toLowerCase()===data.name.toLowerCase())){notify("That category already exists");return} const next={name:data.name,count:0,color:"#f1ebe4",icon:"✿"};saveState("everly-categories",JSON.stringify([next,...current])); } setModal(false); refreshCatalog(v=>v+1); notify(`${section === "Products" ? "Product" : "Category"} saved successfully`) }} />}
+    {activeRequest && <RequestDetailsModal request={activeRequest} onClose={() => setActiveRequest(null)} onUpdateStatus={(status) => { const saved = loadCustomerRequests().map(r => r.id === activeRequest.id ? {...r, status} : r); saveState("everly-customer-requests", JSON.stringify(saved)); setRequests(current => current.map(r => r.id === activeRequest.id ? {...r, status} : r)); setActiveRequest(current => current ? {...current, status} : current); notify(`Request marked ${status.toLowerCase()}`) }} />}
   </div>
 }
 
@@ -151,7 +178,7 @@ function PublicCatalog() {
       eventType, submittedAt, selectedProducts: chosen.map(p => ({ sku: p.sku, name: p.name, quantity: selected[p.sku], category: p.category })),
     }
     const previous = loadCustomerRequests()
-    localStorage.setItem("everly-customer-requests", JSON.stringify([submission, ...previous]))
+    saveState("everly-customer-requests", JSON.stringify([submission, ...previous]))
     setRequestId(id)
     setFormOpen(false)
     setDrawerOpen(false)
@@ -176,9 +203,9 @@ function PublicQuotation() {
   const respond = (status: string) => {
     const all: any[] = JSON.parse(localStorage.getItem("everly-quotations") || "[]")
     const next = all.map(item => item.token === token ? { ...item, status, customerRespondedAt: new Date().toISOString() } : item)
-    localStorage.setItem("everly-quotations", JSON.stringify(next))
+    saveState("everly-quotations", JSON.stringify(next))
     const requests = loadCustomerRequests().map(item => item.id === quote.requestId ? { ...item, status } : item)
-    localStorage.setItem("everly-customer-requests", JSON.stringify(requests))
+    saveState("everly-customer-requests", JSON.stringify(requests))
     setQuote({ ...quote, status }); setResponse(status)
   }
   if (!quote) return <div className="quote-public-shell"><header className="quote-public-head"><a className="catalog-brand" href="/catalog"><span className="catalog-brand-mark"><Flower2 size={20}/></span><span><b>everly<span>.</span></b><small>EVENT STUDIO</small></span></a></header><div className="quote-public-not-found"><CircleHelp size={28}/><h1>This quotation link isn’t available.</h1><p>Ask the Everly studio team to share a current quotation link with you.</p><a href="/catalog">Return to the collection</a></div></div>
@@ -207,8 +234,8 @@ function Overview({ requests, allRequests, onNavigate, onReview, onOpenRequest }
 }
 
 function Status({ value }: { value: string }) {
-  const style = value.toLowerCase().split(" ").join("-")
-  return <span className={`status status-${style}`}><i />{value}</span>
+  const color = value === "Accepted" ? "green" : value === "New request" || value === "Revision requested" ? "orange" : value === "Under review" ? "blue" : value === "Quotation sent" || value === "Sent" ? "purple" : value === "Rejected" || value === "Cancelled" ? "red" : "grey"
+  return <Badge size="small" color={color} className="dashboard-status">{value}</Badge>
 }
 
 function RequestRow({ request, onReview }: { request: Request; onReview: (id: string) => void }) {
@@ -240,7 +267,7 @@ function RequestDetailsModal({ request, onClose, onUpdateStatus }: { request: Re
     const quote = { id: quotationId, requestId: request.id, customer: request.name, event: request.event, items: items.map(item => ({ ...item, unitPrice: Number(prices[item.sku]) || 0 })), charge: Number(charge) || 0, discount: Number(discount) || 0, tax: Number(tax) || 0, total, advancePercent: Number(advancePercent) || 0, advanceAmount: Math.round(total*(Number(advancePercent)||0)/100), validity: validity || new Date(Date.now()+7*86400000).toISOString().slice(0,10), terms, internalNotes, status, createdAt: new Date().toISOString(), token: crypto.randomUUID() }
     const index = all.findIndex(item => item.requestId === request.id)
     if (index >= 0) all[index] = quote; else all.unshift(quote)
-    localStorage.setItem("everly-quotations", JSON.stringify(all))
+    saveState("everly-quotations", JSON.stringify(all))
     onUpdateStatus(status)
     onClose()
   }
