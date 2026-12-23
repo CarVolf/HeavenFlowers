@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react"
 import { Button, Container, Heading, InlineTip, Input, Text } from "@medusajs/ui"
-import { clearDashboardCache } from "./api"
 import { Brand, Field } from "./ui"
 
 function LoginScreen({ notice, onSignedIn }: { notice: string; onSignedIn: (username: string) => void }) {
@@ -42,14 +41,13 @@ export function DashboardGate({ children }: { children: (username: string, signO
   const [notice, setNotice] = useState("")
   useEffect(() => {
     fetch("/api/auth/me", { credentials: "same-origin" }).then(r => r.ok ? r.json() : null).then((data: { username: string } | null) => setUser(data?.username ?? null)).catch(() => setUser(null))
-    const expired = () => { setNotice("Your session has ended. Unsaved product and category changes will sync after you sign in again."); setUser(null) }
+    const expired = () => { setNotice("Your session has ended. Please sign in again."); setUser(null) }
     window.addEventListener("auth-expired", expired)
     return () => window.removeEventListener("auth-expired", expired)
   }, [])
   const signOut = async () => {
     const response = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null)
     if (!response?.ok) return window.alert("Couldn’t sign out because the server can’t be reached. Please try again.")
-    clearDashboardCache() // customer phone numbers and emails should not stay in this browser
     setNotice(""); setUser(null)
   }
   if (user === undefined) return null // never flash the dashboard before the session is confirmed
