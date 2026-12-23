@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react"
-import { Button, Container, Heading, InlineTip, Input, Text } from "@medusajs/ui"
-import { Brand, Field } from "./ui"
+import { Button, Container, InlineTip, Input } from "@medusajs/ui"
+import { Brand, Field, Title, space } from "./ui"
 
 function LoginScreen({ notice, onSignedIn }: { notice: string; onSignedIn: (username: string) => void }) {
   const [username, setUsername] = useState("")
@@ -21,10 +21,10 @@ function LoginScreen({ notice, onSignedIn }: { notice: string; onSignedIn: (user
       setBusy(false)
     }
   }
-  return <main className="flex min-h-screen items-center justify-center p-4"><div className="flex w-full max-w-sm flex-col gap-y-6">
+  return <main className="flex min-h-screen items-center justify-center p-4"><div className="flex w-full max-w-xs flex-col gap-y-4">
     <Brand />
-    <Container className="p-6"><form className="flex flex-col gap-y-4" onSubmit={submit}>
-      <div><Heading level="h1">Sign in</Heading><Text size="small" className="text-ui-fg-subtle">Manage your catalog, customer requests and quotations.</Text></div>
+    <Container className={space.panel}><form className={`flex flex-col ${space.fields}`} onSubmit={submit}>
+      <Title title="Sign in">Manage your catalog, customer requests and quotations.</Title>
       {notice && <InlineTip label="Signed out">{notice}</InlineTip>}
       <Field label="Username">{id => <Input id={id} required autoFocus autoComplete="username" autoCapitalize="none" value={username} onChange={event => setUsername(event.target.value)} />}</Field>
       <Field label="Password">{id => <Input id={id} required type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />}</Field>
