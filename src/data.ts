@@ -7,11 +7,6 @@ export type Request = { id: string; name: string; event: string; date: string; i
 export type CustomerSubmission = Request & { phone: string; email: string; venue: string; notes: string; eventType: string; submittedAt: string; selectedProducts: { sku: string; name: string; quantity: number; category: string }[] }
 
 export const persistedKeys = ["everly-products", "everly-categories", "everly-customer-requests", "everly-quotations"]
-export function saveState(key: string, value: string) {
-  localStorage.setItem(key, value)
-  void fetch(`/api/state/${encodeURIComponent(key)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }) }).catch(() => {})
-}
-
 export function loadCustomerRequests(): CustomerSubmission[] {
   try { return JSON.parse(localStorage.getItem("everly-customer-requests") || "[]") as CustomerSubmission[] } catch { return [] }
 }
@@ -56,7 +51,10 @@ export type Quote = {
   items: { sku: string; name: string; category: string; quantity: number; unitPrice: number }[]
   charge: number; discount: number; tax: number; total: number
   status: string; token: string
+  advancePercent: number; advanceAmount: number; validity: string; terms: string; internalNotes: string
 }
+/** What the quotation builder submits; the server adds the customer link token. */
+export type NewQuote = Omit<Quote, "token">
 export function loadQuotes(): Quote[] {
   try { return JSON.parse(localStorage.getItem("everly-quotations") || "[]") as Quote[] } catch { return [] }
 }

@@ -1,6 +1,6 @@
 import React, { useState } from "react"
 import { Avatar, Badge, Button, Divider, Drawer, DropdownMenu, IconButton, Input, Table, Tabs, Text, clx, usePrompt } from "@medusajs/ui"
-import { ArrowUpRightMini, BarsThree, BellAlert, CogSixTooth, EllipsisHorizontal, Eye, House, ChatBubbleLeftRight, PencilSquare, QuestionMarkCircle, ReceiptPercent, ShoppingBag, Swatch, Tag, Trash } from "@medusajs/icons"
+import { ArrowRightOnRectangle, ArrowUpRightMini, BarsThree, BellAlert, CogSixTooth, EllipsisHorizontal, Eye, House, ChatBubbleLeftRight, PencilSquare, QuestionMarkCircle, ReceiptPercent, ShoppingBag, Swatch, Tag, Trash } from "@medusajs/icons"
 import { business, loadCategories, loadProducts, loadQuotes, money, photo, seedProducts, type Request, type Section as SectionName } from "./data"
 import { Brand, EmptyState, PageHeading, Section, SinglePagePagination, Stat, Status } from "./ui"
 
@@ -11,7 +11,9 @@ const navItems = [
 
 const navItemStyle = "txt-compact-small-plus flex w-full items-center gap-x-2 rounded-md px-2 py-1.5 text-ui-fg-subtle outline-hidden transition-fg hover:bg-ui-bg-subtle-hover focus-visible:shadow-borders-focus"
 
-function Navigation({ section, onNavigate, notify }: { section: SectionName; onNavigate: (section: SectionName) => void; notify: (message: string) => void }) {
+type ShellProps = { section: SectionName; onNavigate: (section: SectionName) => void; notify: (message: string) => void; username: string; onSignOut: () => void; onShare: () => void }
+
+function Navigation({ section, onNavigate, notify, username, onSignOut, onShare }: ShellProps) {
   return <div className="flex h-full flex-col gap-y-3 p-3">
     <div className="px-1 py-1"><Brand subtitle={business.phone} /></div>
     <Divider variant="dashed" />
@@ -19,18 +21,20 @@ function Navigation({ section, onNavigate, notify }: { section: SectionName; onN
     <div className="mt-auto flex flex-col gap-y-1">
       <button type="button" className={navItemStyle} onClick={() => notify("Settings are coming soon")}><CogSixTooth />Settings</button>
       <button type="button" className={navItemStyle} onClick={() => notify("Help center opened in a new tab")}><QuestionMarkCircle />Help & support</button>
-      <Button asChild size="small" variant="secondary" className="my-2 w-full"><a href="/catalog" target="_blank" rel="noreferrer">View customer catalog<ArrowUpRightMini /></a></Button>
+      <Button size="small" variant="secondary" className="mt-2 w-full" onClick={onShare}>Share catalog</Button>
+      <Button asChild size="small" variant="transparent" className="mb-2 w-full"><a href="/catalog" target="_blank" rel="noreferrer">View customer catalog<ArrowUpRightMini /></a></Button>
       <Divider variant="dashed" />
-      <div className="flex items-center gap-x-2 px-1 pt-2"><Avatar size="small" fallback="S" /><div><Text size="small" weight="plus" leading="compact">Sana Rao</Text><Text size="xsmall" leading="compact" className="text-ui-fg-subtle">Studio owner</Text></div></div>
+      <div className="flex items-center gap-x-2 px-1 pt-2"><Avatar size="small" fallback={username[0].toUpperCase()} /><div className="min-w-0 flex-1"><Text size="small" weight="plus" leading="compact" className="truncate">{username}</Text><Text size="xsmall" leading="compact" className="text-ui-fg-subtle">Signed in</Text></div><IconButton size="small" variant="transparent" aria-label="Sign out" title="Sign out" onClick={onSignOut}><ArrowRightOnRectangle /></IconButton></div>
     </div>
   </div>
 }
 
-export function Shell({ section, onNavigate, notify, children }: { section: SectionName; onNavigate: (section: SectionName) => void; notify: (message: string) => void; children: React.ReactNode }) {
+export function Shell({ children, ...props }: ShellProps & { children: React.ReactNode }) {
+  const { section, onNavigate, notify, onShare } = props
   const [menuOpen, setMenuOpen] = useState(false)
   return <div className="min-h-screen lg:pl-[220px]">
-    <aside className="fixed inset-y-0 left-0 hidden w-[220px] border-r border-ui-border-base bg-ui-bg-subtle lg:block"><Navigation section={section} onNavigate={onNavigate} notify={notify} /></aside>
-    <Drawer open={menuOpen} onOpenChange={setMenuOpen}><Drawer.Content className="z-50 bg-ui-bg-subtle" overlayProps={{ className: "z-40" }} aria-describedby={undefined}><Drawer.Header><Drawer.Title>Menu</Drawer.Title></Drawer.Header><div className="flex-1 overflow-y-auto"><Navigation section={section} notify={notify} onNavigate={next => { onNavigate(next); setMenuOpen(false) }} /></div></Drawer.Content></Drawer>
+    <aside className="fixed inset-y-0 left-0 hidden w-[220px] border-r border-ui-border-base bg-ui-bg-subtle lg:block"><Navigation {...props} /></aside>
+    <Drawer open={menuOpen} onOpenChange={setMenuOpen}><Drawer.Content className="z-50 bg-ui-bg-subtle" overlayProps={{ className: "z-40" }} aria-describedby={undefined}><Drawer.Header><Drawer.Title>Menu</Drawer.Title></Drawer.Header><div className="flex-1 overflow-y-auto"><Navigation {...props} onNavigate={next => { onNavigate(next); setMenuOpen(false) }} onShare={() => { setMenuOpen(false); onShare() }} /></div></Drawer.Content></Drawer>
     <header className="sticky top-0 z-10 flex items-center justify-between border-b border-ui-border-base bg-ui-bg-subtle px-4 py-3">
       <div className="flex items-center gap-x-2"><IconButton size="small" variant="transparent" className="lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open navigation"><BarsThree /></IconButton><Text size="small" weight="plus" className="text-ui-fg-subtle">{section}</Text></div>
       <div className="flex items-center gap-x-3"><Text size="small" className="hidden text-ui-fg-subtle sm:block">Monday, December 15</Text><IconButton size="small" variant="transparent" aria-label="Notifications" onClick={() => notify("You're all caught up")}><BellAlert /></IconButton></div>
@@ -52,9 +56,9 @@ function RequestTable({ requests, onReview, onOpenRequest }: RequestActions & { 
 
 const activity = [["Mon", 36, 28], ["Tue", 49, 39], ["Wed", 32, 46], ["Thu", 67, 53], ["Fri", 54, 71], ["Sat", 76, 57], ["Sun", 89, 69]] as const
 
-export function Overview({ requests, allRequests, onNavigate, onReview, onOpenRequest }: RequestActions & { requests: Request[]; allRequests: Request[]; onNavigate: (section: SectionName) => void }) {
+export function Overview({ username, requests, allRequests, onNavigate, onReview, onOpenRequest }: RequestActions & { username: string; requests: Request[]; allRequests: Request[]; onNavigate: (section: SectionName) => void }) {
   return <>
-    <PageHeading title="Good morning, Sana" description="Here’s what’s happening at your studio today." action="New product" onAction={() => onNavigate("Products")} />
+    <PageHeading title={`Welcome, ${username}`} description="Here’s what’s happening at your studio today." action="New product" onAction={() => onNavigate("Products")} />
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       <Stat label="Total products" value={String(128 + Math.max(0, loadProducts().length - seedProducts.length))} note="+12 this month" />
       <Stat label="Active categories" value={String(Math.max(10, loadCategories().length))} note="Across 4 collections" />
