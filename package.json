@@ -8,7 +8,6 @@
     "@medusajs/icons": "^2.22.4",
     "@medusajs/ui": "^4.0.0",
     "@medusajs/ui-preset": "^2.22.3",
-    "lucide-react": "^0.468.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
