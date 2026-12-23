@@ -1,11 +1,15 @@
-import React, { useState } from "react"
-import { Badge, Button, Container, Divider, Drawer, FocusModal, Heading, IconBadge, IconButton, Input, Select, Table, Tabs, Text, Textarea } from "@medusajs/ui"
+import React, { useEffect, useState } from "react"
+import { Badge, Button, Container, Divider, Drawer, FocusModal, Heading, IconBadge, IconButton, InlineTip, Input, Select, Table, Tabs, Text, Textarea } from "@medusajs/ui"
 import { ArrowDownMini, CheckCircleSolid, Minus, Phone, Plus, QuestionMarkCircle, ShoppingBag, Trash } from "@medusajs/icons"
-import { business, loadCustomerRequests, loadProducts, loadQuotes, money, photo, saveState, type CustomerSubmission } from "./data"
+import { submitEnquiry } from "./api"
+import { business, money, photo, seedProducts, type CatalogProduct, type Quote } from "./data"
 import { Brand, EmptyState, Field, Section, Status } from "./ui"
 
 const page = "mx-auto w-full max-w-[1200px] px-4 sm:px-6"
 const occasions = ["Wedding", "Engagement", "Birthday", "Corporate event", "Other celebration"]
+
+/** The server never sends the link token or internal notes to customers. */
+type PublicQuote = Omit<Quote, "token" | "internalNotes">
 
 function PhoneLink() {
   return <a href={business.phoneLink} className="text-ui-fg-interactive transition-fg hover:text-ui-fg-interactive-hover">{business.phone}</a>
@@ -20,7 +24,16 @@ function Stepper({ name, quantity, onChange }: { name: string; quantity: number;
 }
 
 export function PublicCatalog() {
-  const products = loadProducts()
+  const [products, setProducts] = useState<CatalogProduct[]>([])
+  const [catalogState, setCatalogState] = useState<"loading" | "ready" | "error">("loading")
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState("")
+  useEffect(() => {
+    // Customers only receive active products and public fields. null means no catalog has been saved yet.
+    fetch("/api/public/catalog").then(r => { if (!r.ok) throw new Error(); return r.json() })
+      .then((data: { products: CatalogProduct[] | null }) => { setProducts(data.products ?? seedProducts); setCatalogState("ready") })
+      .catch(() => setCatalogState("error"))
+  }, [])
   const [search, setSearch] = useState("")
   const [category, setCategory] = useState("All pieces")
   const [selected, setSelected] = useState<Record<string, number>>({})
@@ -42,23 +55,24 @@ export function PublicCatalog() {
     if (amount < 1) delete next[sku]; else next[sku] = amount
     return next
   })
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!chosen.length || !customerName.trim() || !customerPhone.trim()) return
-    const id = `EV-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`
-    const formattedDate = eventDate ? new Date(`${eventDate}T12:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "Date to be confirmed"
-    const submittedAt = new Date().toISOString()
-    const submission: CustomerSubmission = {
-      id, name: customerName.trim(), event: eventType || "Celebration enquiry", date: formattedDate, items: count,
-      received: "Just now", status: "New request", initials: customerName.trim().split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase(),
-      color: "sand", phone: customerPhone.trim(), email: customerEmail.trim(), venue: venue.trim(), notes: notes.trim(),
-      eventType, submittedAt, selectedProducts: chosen.map(p => ({ sku: p.sku, name: p.name, quantity: selected[p.sku], category: p.category })),
+    if (submitting || !chosen.length || !customerName.trim() || !customerPhone.trim()) return
+    setSubmitting(true); setSubmitError("")
+    try {
+      // The server assigns the reference, so simultaneous customers never overwrite each other.
+      const saved = await submitEnquiry({
+        name: customerName, phone: customerPhone, email: customerEmail, venue, notes, eventType,
+        date: eventDate ? new Date(`${eventDate}T12:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "",
+        selectedProducts: chosen.map(p => ({ sku: p.sku, name: p.name, quantity: selected[p.sku], category: p.category })),
+      })
+      setRequestId(saved.id); setFormOpen(false)
+      setDrawerOpen(true) // shows the confirmation and reference number
+    } catch {
+      setSubmitError(`We couldn’t send your enquiry just now. Please try again, or call us on ${business.phone}.`)
+    } finally {
+      setSubmitting(false)
     }
-    const previous = loadCustomerRequests()
-    saveState("everly-customer-requests", JSON.stringify([submission, ...previous]))
-    setRequestId(id)
-    setFormOpen(false)
-    setDrawerOpen(true) // shows the confirmation and reference number
   }
   const categories = ["All pieces", ...new Set(products.filter(p => p.state === "Active").map(p => p.category))]
   const closeSelection = (open: boolean) => {
@@ -73,7 +87,7 @@ export function PublicCatalog() {
       <section id="collections" className="scroll-mt-20"><Tabs value={category} onValueChange={setCategory} className="flex flex-col gap-y-5">
         <div className="flex flex-wrap items-end justify-between gap-3"><div><Heading level="h1">The {business.name} collection</Heading><Text size="small" className="text-ui-fg-subtle">Browse the pieces that make a celebration yours.</Text></div><div className="w-full sm:w-64"><Input type="search" aria-label="Search the collection" placeholder="Search the collection" value={search} onChange={e => setSearch(e.target.value)} /></div></div>
         <Tabs.List className="overflow-x-auto p-0.5">{categories.map(item => <Tabs.Trigger key={item} value={item} className="shrink-0">{item}</Tabs.Trigger>)}</Tabs.List>
-        <Tabs.Content value={category}>{filtered.length ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{filtered.map(p => <Container key={p.sku} className="flex flex-col overflow-hidden p-0"><img src={photo(p.image, 800)} alt={p.name} loading="lazy" className="aspect-[4/3] w-full object-cover" /><div className="flex flex-1 flex-col gap-y-4 p-4"><div className="flex items-start justify-between gap-3"><div><Heading level="h2">{p.name}</Heading><Text size="small" className="text-ui-fg-subtle">{p.category} · {p.sku}</Text></div><Text size="small" weight="plus" className="whitespace-nowrap">{p.price}</Text></div><div className="mt-auto flex h-8 items-center">{selected[p.sku] ? <Stepper name={p.name} quantity={selected[p.sku]} onChange={n => updateQuantity(p.sku, n)} /> : <Button variant="secondary" className="w-full" aria-label={`Add ${p.name} to selection`} onClick={() => updateQuantity(p.sku, 1)}><Plus />Add to selection</Button>}</div></div></Container>)}</div> : <Container><EmptyState title="No pieces found" hint="Try another search or category." /></Container>}</Tabs.Content>
+        <Tabs.Content value={category}>{filtered.length ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{filtered.map(p => <Container key={p.sku} className="flex flex-col overflow-hidden p-0"><img src={photo(p.image, 800)} alt={p.name} loading="lazy" className="aspect-[4/3] w-full object-cover" /><div className="flex flex-1 flex-col gap-y-4 p-4"><div className="flex items-start justify-between gap-3"><div><Heading level="h2">{p.name}</Heading><Text size="small" className="text-ui-fg-subtle">{p.category} · {p.sku}</Text></div><Text size="small" weight="plus" className="whitespace-nowrap">{p.price}</Text></div><div className="mt-auto flex h-8 items-center">{selected[p.sku] ? <Stepper name={p.name} quantity={selected[p.sku]} onChange={n => updateQuantity(p.sku, n)} /> : <Button variant="secondary" className="w-full" aria-label={`Add ${p.name} to selection`} onClick={() => updateQuantity(p.sku, 1)}><Plus />Add to selection</Button>}</div></div></Container>)}</div> : <Container>{catalogState === "loading" ? <EmptyState title="Loading the collection…" hint="This only takes a moment." /> : catalogState === "error" ? <EmptyState title="We couldn’t load the collection" hint={`Please refresh the page, or call us on ${business.phone}.`} /> : <EmptyState title="No pieces found" hint="Try another search or category." />}</Container>}</Tabs.Content>
       </Tabs></section>
       <section id="contact" className="scroll-mt-20"><Container className="flex flex-wrap items-center justify-between gap-4 p-6 sm:p-8"><div><Heading level="h1">Have something lovely in mind?</Heading><Text className="text-ui-fg-subtle">Share a little about your celebration and our team will help bring it to life. Or call us on <PhoneLink />.</Text></div><Button size="large" onClick={() => setDrawerOpen(true)}>Start your enquiry</Button></Container></section>
     </main>
@@ -99,23 +113,34 @@ export function PublicCatalog() {
         </div>
         <Field label="Venue or city (optional)">{id => <Input id={id} value={venue} onChange={e => setVenue(e.target.value)} placeholder="Where will the magic happen?" />}</Field>
         <Field label="A note for our team (optional)">{id => <Textarea id={id} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Anything you would love us to know..." />}</Field>
+        {submitError && <div role="alert"><InlineTip variant="error" label="Not sent">{submitError}</InlineTip></div>}
         <Text size="xsmall" className="text-ui-fg-muted">Your details are only shared with the {business.name} team.</Text>
       </div></FocusModal.Body>
-      <FocusModal.Footer><Button type="button" variant="secondary" onClick={() => { setFormOpen(false); setDrawerOpen(true) }}>Back</Button><Button type="submit">Send my enquiry</Button></FocusModal.Footer>
+      <FocusModal.Footer><Button type="button" variant="secondary" onClick={() => { setFormOpen(false); setDrawerOpen(true) }}>Back</Button><Button type="submit" isLoading={submitting}>Send my enquiry</Button></FocusModal.Footer>
     </form></FocusModal.Content></FocusModal>
   </div>
 }
 
 export function PublicQuotation() {
   const token = new URLSearchParams(window.location.search).get("token") || ""
-  const [quote, setQuote] = useState(() => loadQuotes().find(item => item.token === token) || null)
+  const [quote, setQuote] = useState<PublicQuote | null>() // undefined while loading
+  const [error, setError] = useState("")
+  useEffect(() => {
+    fetch(`/api/public/quotations/${encodeURIComponent(token)}`).then(r => r.ok ? r.json() : null).then(setQuote).catch(() => setQuote(null))
+  }, [token])
   const [response, setResponse] = useState("")
   const header = <header className="border-b border-ui-border-base bg-ui-bg-base"><div className={`${page} py-3`}><a href="/catalog" className="inline-block rounded-md outline-hidden focus-visible:shadow-borders-focus"><Brand /></a></div></header>
+  if (quote === undefined) return <div className="flex min-h-screen flex-col">{header}<EmptyState title="Loading your proposal…" hint="This only takes a moment." /></div>
   if (!quote) return <div className="flex min-h-screen flex-col">{header}<main className="flex flex-1 flex-col items-center justify-center gap-y-3 px-4 text-center"><IconBadge size="large"><QuestionMarkCircle /></IconBadge><Heading level="h1">This quotation link isn’t available</Heading><Text size="small" className="text-ui-fg-subtle">Ask the {business.name} team to share a current quotation link with you. Call <PhoneLink />.</Text><Button asChild variant="secondary"><a href="/catalog">Return to the collection</a></Button></main><PublicFooter /></div>
-  const respond = (status: string) => {
-    saveState("everly-quotations", JSON.stringify(loadQuotes().map(item => item.token === token ? { ...item, status, customerRespondedAt: new Date().toISOString() } : item)))
-    saveState("everly-customer-requests", JSON.stringify(loadCustomerRequests().map(item => item.id === quote.requestId ? { ...item, status } : item)))
-    setQuote({ ...quote, status }); setResponse(status)
+  const respond = async (status: string) => {
+    setError("")
+    try {
+      const result = await fetch(`/api/quotations/${encodeURIComponent(token)}/respond`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) })
+      if (!result.ok) throw new Error()
+      setQuote(await result.json() as PublicQuote); setResponse(status)
+    } catch {
+      setResponse(""); setError(`We couldn’t record your response. Please try again, or call us on ${business.phone}.`)
+    }
   }
   const subtotal = quote.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
   const totals = [["Subtotal", money(subtotal)], ["Additional charges", money(Number(quote.charge))], ["Discount", `− ${money(subtotal * quote.discount / 100)}`], ["Tax", `${quote.tax}%`]]
@@ -127,7 +152,7 @@ export function PublicQuotation() {
         <div className="relative overflow-x-auto"><Table><Table.Header><Table.Row><Table.HeaderCell>Piece</Table.HeaderCell><Table.HeaderCell>Qty</Table.HeaderCell><Table.HeaderCell>Unit price</Table.HeaderCell><Table.HeaderCell className="text-right">Amount</Table.HeaderCell></Table.Row></Table.Header><Table.Body>{quote.items.map(item => <Table.Row key={item.sku}><Table.Cell className="py-3"><Text size="small" weight="plus" className="text-ui-fg-base">{item.name}</Text><Text size="xsmall">{item.category} · {item.sku}</Text></Table.Cell><Table.Cell>{item.quantity}</Table.Cell><Table.Cell>{money(Number(item.unitPrice))}</Table.Cell><Table.Cell className="text-right text-ui-fg-base">{money(Number(item.unitPrice) * item.quantity)}</Table.Cell></Table.Row>)}</Table.Body></Table></div>
         <div className="px-6 py-4"><dl className="txt-small ml-auto grid max-w-sm grid-cols-2 gap-y-2">{totals.map(([label, value]) => <React.Fragment key={label}><dt className="text-ui-fg-subtle">{label}</dt><dd className="text-right">{value}</dd></React.Fragment>)}</dl><Divider variant="dashed" className="my-3 ml-auto max-w-sm" /><div className="txt-medium-plus ml-auto flex max-w-sm justify-between"><span>Proposal total</span><span>{money(Number(quote.total))}</span></div></div>
         <Text size="small" className="px-6 py-4 text-ui-fg-subtle">This proposal is prepared for your event based on the selected collection. Final details, availability, and timings will be confirmed with our studio team.</Text>
-        <div className="flex flex-wrap items-center justify-end gap-2 bg-ui-bg-subtle px-6 py-4">{response && <Text size="small" role="status" className="mr-auto flex items-center gap-x-2"><CheckCircleSolid className="text-ui-tag-green-icon" />Your response has been recorded: {response.toLowerCase()}.</Text>}<Button variant="secondary" onClick={() => respond("Revision requested")}>Request a change</Button><Button variant="secondary" onClick={() => respond("Rejected")}>Decline</Button><Button onClick={() => respond("Accepted")}>Accept proposal</Button></div>
+        <div className="flex flex-wrap items-center justify-end gap-2 bg-ui-bg-subtle px-6 py-4">{error && <Text size="small" role="alert" className="mr-auto text-ui-fg-error">{error}</Text>}{response && <Text size="small" role="status" className="mr-auto flex items-center gap-x-2"><CheckCircleSolid className="text-ui-tag-green-icon" />Your response has been recorded: {response.toLowerCase()}.</Text>}<Button variant="secondary" onClick={() => void respond("Revision requested")}>Request a change</Button><Button variant="secondary" onClick={() => void respond("Rejected")}>Decline</Button><Button onClick={() => void respond("Accepted")}>Accept proposal</Button></div>
       </Section>
     </main><PublicFooter />
   </div>

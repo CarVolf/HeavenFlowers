@@ -1,10 +1,10 @@
 import React, { useState } from "react"
 import { Badge, Button, Container, Drawer, FocusModal, Heading, Input, Select, Table, Text, Textarea } from "@medusajs/ui"
 import { ArrowUpRightMini, Plus } from "@medusajs/icons"
-import { loadCategories, loadCustomerRequests, loadProducts, money, saveState, type Request, type Section } from "./data"
+import { loadCategories, loadCustomerRequests, loadProducts, money, type NewQuote, type Request, type Section } from "./data"
 import { Field, Status } from "./ui"
 
-export function RequestDetailsModal({ request, onClose, onUpdateStatus }: { request: Request; onClose: () => void; onUpdateStatus: (status: string) => void }) {
+export function RequestDetailsModal({ request, onClose, onUpdateStatus, onSaveQuotation }: { request: Request; onClose: () => void; onUpdateStatus: (status: string) => void; onSaveQuotation: (quote: NewQuote) => Promise<boolean> }) {
   const saved = loadCustomerRequests().find(item => item.id === request.id)
   const items = saved?.selectedProducts ?? []
   const [prices, setPrices] = useState<Record<string, string>>(() => Object.fromEntries(items.map(item => [item.sku, String(Math.round((Number(loadProducts().find(p => p.sku === item.sku)?.price.replace(/[^\d]/g, "")) || 0) / 1))])))
@@ -20,14 +20,12 @@ export function RequestDetailsModal({ request, onClose, onUpdateStatus }: { requ
   const discountAmount = subtotal * (Number(discount) || 0) / 100
   const taxAmount = (subtotal - discountAmount + (Number(charge) || 0)) * (Number(tax) || 0) / 100
   const total = subtotal - discountAmount + (Number(charge) || 0) + taxAmount
-  const save = (status: "Quotation draft" | "Quotation sent") => {
-    const all: any[] = JSON.parse(localStorage.getItem("everly-quotations") || "[]")
-    const quote = { id: quotationId, requestId: request.id, customer: request.name, event: request.event, items: items.map(item => ({ ...item, unitPrice: Number(prices[item.sku]) || 0 })), charge: Number(charge) || 0, discount: Number(discount) || 0, tax: Number(tax) || 0, total, advancePercent: Number(advancePercent) || 0, advanceAmount: Math.round(total*(Number(advancePercent)||0)/100), validity: validity || new Date(Date.now()+7*86400000).toISOString().slice(0,10), terms, internalNotes, status, createdAt: new Date().toISOString(), token: crypto.randomUUID() }
-    const index = all.findIndex(item => item.requestId === request.id)
-    if (index >= 0) all[index] = quote; else all.unshift(quote)
-    saveState("everly-quotations", JSON.stringify(all))
-    onUpdateStatus(status)
-    onClose()
+  const [saving, setSaving] = useState(false)
+  const save = async (status: "Quotation draft" | "Quotation sent") => {
+    setSaving(true)
+    const saved = await onSaveQuotation({ id: quotationId, requestId: request.id, customer: request.name, event: request.event, items: items.map(item => ({ ...item, unitPrice: Number(prices[item.sku]) || 0 })), charge: Number(charge) || 0, discount: Number(discount) || 0, tax: Number(tax) || 0, total, advancePercent: Number(advancePercent) || 0, advanceAmount: Math.round(total * (Number(advancePercent) || 0) / 100), validity: validity || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10), terms, internalNotes, status })
+    setSaving(false)
+    if (saved) onClose() // keep the builder open if saving failed, so nothing typed is lost
   }
   const advance = Math.round(total * (Number(advancePercent) || 0) / 100)
   const details = [["Phone", saved?.phone || "Not provided"], ["Email", saved?.email || "Not provided"], ["Venue / city", saved?.venue || "Not provided"], ["Customer notes", saved?.notes || "No additional notes"]]
@@ -55,7 +53,7 @@ export function RequestDetailsModal({ request, onClose, onUpdateStatus }: { requ
         <dl className="txt-small ml-auto grid w-full max-w-sm grid-cols-2 gap-2 px-6 py-5">{totals.map(([label, value]) => <React.Fragment key={label}><dt className="text-ui-fg-subtle">{label}</dt><dd className="text-right">{value}</dd></React.Fragment>)}<dt className="txt-medium-plus border-t border-ui-border-base pt-2">Quotation total</dt><dd className="txt-medium-plus border-t border-ui-border-base pt-2 text-right">{money(total)}</dd><dt className="text-ui-fg-subtle">Advance · {advancePercent}%</dt><dd className="text-right">{money(advance)}</dd><dt className="text-ui-fg-subtle">Remaining</dt><dd className="text-right">{money(total - advance)}</dd></dl>
       </Container>
     </div></FocusModal.Body>
-    <FocusModal.Footer><Button variant="secondary" onClick={() => save("Quotation draft")}>Save quotation draft</Button><Button disabled={!items.length || items.some(i => !Number(prices[i.sku]))} onClick={() => save("Quotation sent")}>Mark quotation sent <ArrowUpRightMini /></Button></FocusModal.Footer>
+    <FocusModal.Footer><Button variant="secondary" disabled={!items.length || saving} onClick={() => void save("Quotation draft")}>Save quotation draft</Button><Button disabled={!items.length || saving || items.some(i => !Number(prices[i.sku]))} onClick={() => void save("Quotation sent")}>Mark quotation sent <ArrowUpRightMini /></Button></FocusModal.Footer>
   </FocusModal.Content></FocusModal>
 }
 
